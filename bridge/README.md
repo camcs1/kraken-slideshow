@@ -333,5 +333,16 @@ which flashed a window, so it was replaced by the bridge's own MQTT connection.
 - MQTT: `KRAKEN_MQTT_HOST`, `KRAKEN_MQTT_PORT`, `KRAKEN_MQTT_USER`,
   `KRAKEN_MQTT_PASSWORD` (the tray app sets these), `KRAKEN_NODE_ID` (default:
   the PC name; used in topics and entity IDs).
+- Local media copies: see "Local copies of the playlist" at the end.
 - The page side reads localStorage key `krakenBridgeUrl` (default
   `ws://127.0.0.1:27880/ws`). Set it to `off` to stop the page from connecting.
+
+## Local copies of the playlist
+
+The playlist is hotlinked, so a picture can vanish from its host. The bridge keeps a copy of each one in `kraken-media`, next to the repo folder (`KRAKEN_MEDIA_DIR` to change it). The media is other people's, so it stays out of this public repo.
+
+- The page tries the copy first (`/media?u=<original url>`) and falls back to the original URL, so the slideshow still works without the bridge. The playlist itself keeps the original URLs.
+- New items are downloaded when the page reports its playlist, but only for the page at `KRAKEN_PAGE_ORIGIN` (default `https://camcs1.github.io`; set it to your own Pages address).
+- Mirroring never replaces or deletes a copy. It skips addresses on the home network, responses marked `no-store` or `no-cache` (live pictures), anything that isn't a picture or video, and files over 50 MB.
+- `/status` shows the file count and what could not be saved, under `media`.
+- By hand: `node media-store.js add <original url> <file>` stores or replaces one copy, `node media-store.js import <manifest.json>` loads a backup folder.

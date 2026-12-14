@@ -45,11 +45,14 @@ const crypto = require("crypto");
 const dgram = require("dgram");
 const path = require("path");
 const { spawn } = require("child_process");
+const { createMediaStore } = require("./media-store");
 
 const HOST = process.env.KRAKEN_BRIDGE_HOST || "127.0.0.1";
 const PORT = Number(process.env.KRAKEN_BRIDGE_PORT || 27880);
 const AUDIO_PORT = Number(process.env.KRAKEN_AUDIO_PORT || 27881);       // UDP from kraken-audio.py
 const PYTHON = process.env.KRAKEN_PYTHON || "python";
+// Only this page's playlist is downloaded: any website open on this PC can connect.
+const PAGE_ORIGIN = process.env.KRAKEN_PAGE_ORIGIN || "https://camcs1.github.io";
 const ACTIONS = new Set(["next", "prev", "pause", "resume", "slideshow", "pick", "hold", "show", "goto", "night", "reload", "visualizer", "titles", "interval"]);
 const VIZ_MODES = ["on", "off", "toggle", "next", "prev", "random", "res", "fps", "pack", "cycle", "order", "blend", "ontrack", "fav", "unblock", "grade"];
 const VIZ_GRADES = ["off", "subtle", "strong", "full"];
@@ -117,6 +120,7 @@ function startServer() {
   // connection so a second page (a test tab) can't overwrite the Kraken's data,
   // and a page's data disappears when it disconnects.
   const clients = new Map();
+  const media = createMediaStore({ log });
   // POST /command?wait=1 holds its reply until the page's next state report (it
   // reports after every command, within milliseconds), so a Stream Deck toggle can
   // show the new state at once. Gives up after STATE_WAIT_MS.
@@ -250,8 +254,10 @@ function startServer() {
       if (url.pathname === "/status") {
         return json(res, 200, { clients: clients.size, state: lastState, caps, nowPlaying, nowPlayingHelper: !!npProc,
                                 audio: { running: !!audioProc, packetsPerSec: audioRate },
+                                media: media.status(),
                                 mqtt: ha ? ha.status() : { enabled: false } });
       }
+      if (url.pathname === "/media") return media.serve(req, res, url.searchParams.get("u"));
       if (url.pathname === "/presets") {
         if (!presets) return json(res, 503, { error: "visualizer presets not loaded yet (turn the visualizer on once)" });
         return json(res, 200, { count: presets.length, names: presets });
@@ -438,7 +444,7 @@ function startServer() {
               if (msg.state.mode === "visualizer" && !audioProc) startAudio();
               haUpdate();
             }
-            if (msg.type === "playlist" && Array.isArray(msg.items)) { info.playlist = msg.items; haUpdate(); }
+            if (msg.type === "playlist" && Array.isArray(msg.items)) { info.playlist = msg.items; haUpdate(); if (req.headers.origin === PAGE_ORIGIN) media.mirror(msg.items.map(i => i && i.src)); }
             if (msg.type === "caps") info.caps = msg.caps;
             if (msg.type === "log" && typeof msg.text === "string") log(`page: ${msg.text.slice(0, 300)}`);
             if (msg.type === "presets" && Array.isArray(msg.names)) { info.presets = msg.names; haUpdate(); }

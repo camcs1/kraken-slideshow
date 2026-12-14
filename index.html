@@ -589,6 +589,30 @@ https://example.com/door.jpg {&quot;name&quot;:&quot;Front Door&quot;, &quot;sec
   /* ---------- Helper utils ---------- */
   const clamp = (v,min,max)=>Math.max(min,Math.min(max,v));
   function inferType(url){ return /\.(mp4|webm)(\?.*)?$/i.test(url) ? "video" : "image"; }
+  // The bridge on this PC keeps a copy of the playlist's media, in case a link dies.
+  // The copy is tried first, because some hosts answer for a removed file with a
+  // placeholder picture and no error; the original URL is the fallback and stays
+  // the item's identity.
+  const mediaBase = (()=>{
+    let url = "ws://127.0.0.1:27880/ws";
+    try { url = localStorage.getItem("krakenBridgeUrl") || url; } catch {}
+    if (url === "off") return null;
+    try { const u = new URL(url); return (u.protocol === "wss:" ? "https:" : "http:") + "//" + u.host + "/media?u="; }
+    catch { return null; }
+  })();
+  function setMedia(el, src, { fragment = "", onFail = null } = {}){
+    const local = mediaBase && /^https?:/i.test(src) ? mediaBase + encodeURIComponent(src) + fragment : null;
+    const original = src.includes("#") ? src : src + fragment;
+    el.dataset.src = src;
+    el.onerror = ()=>{
+      if (el.dataset.src !== src || !el.getAttribute("src")) return;
+      if (local && el.getAttribute("src") === local){
+        el.src = original;
+        if (el.tagName === "VIDEO" && el.autoplay){ const p = el.play(); if (p && p.catch) p.catch(()=>{}); }
+      } else if (onFail) onFail();
+    };
+    el.src = local || original;
+  }
   function parseItem(url, optStr){
     const it = { src:url, type: inferType(url) };
     if (optStr) { try { Object.assign(it, JSON.parse(optStr)); } catch {} }
@@ -733,8 +757,8 @@ https://example.com/door.jpg {&quot;name&quot;:&quot;Front Door&quot;, &quot;sec
         else el.alt = "";
         box.prepend(el);
       }
-      if (el.getAttribute("src") !== src){
-        el.src = src;
+      if (el.dataset.src !== src){
+        setMedia(el, src);
         if (want === "VIDEO"){ const p = el.play(); if (p && p.catch) p.catch(()=>{}); }
       }
       el.style.objectFit = o.fit === "cover" ? "cover" : "contain";
@@ -769,12 +793,11 @@ https://example.com/door.jpg {&quot;name&quot;:&quot;Front Door&quot;, &quot;sec
       if (inferType(url) === "video"){
         el = document.createElement("video");
         el.muted = true; el.preload = "metadata"; el.playsInline = true;
-        el.src = url.includes("#") ? url : url + "#t=0.5";
+        setMedia(el, url, { fragment:"#t=0.5", onFail:markBroken });
       } else {
         el = document.createElement("img");
-        el.alt = ""; el.loading = "lazy"; el.src = url;
+        el.alt = ""; el.loading = "lazy"; setMedia(el, url, { onFail:markBroken });
       }
-      el.addEventListener("error", markBroken);
       box.appendChild(el);
     }
     function refreshRow(li, skipThumb=false){
@@ -1810,7 +1833,7 @@ https://example.com/door.jpg {&quot;name&quot;:&quot;Front Door&quot;, &quot;sec
       applyVisual(stage, imgEl, vidEl, opts || o);
       applyNightModeVisual();
       vidEl.pause(); vidEl.removeAttribute('src'); vidEl.load(); vidEl.classList.remove('show');
-      imgEl.src = src; imgEl.classList.add('show');
+      setMedia(imgEl, src); imgEl.classList.add('show');
 
       if (!editMode && !paused && advance){
         const s = Math.max(1, seconds || (opts?.interval ?? o.interval) || 30);
@@ -1832,7 +1855,7 @@ https://example.com/door.jpg {&quot;name&quot;:&quot;Front Door&quot;, &quot;sec
       vidEl.muted = true;
       vidEl.controls = false;
       vidEl.autoplay = true;
-      vidEl.src = src;
+      setMedia(vidEl, src);
       vidEl.classList.add('show');
 
       const p = vidEl.play(); if(p && p.catch) p.catch(()=>setTimeout(()=>vidEl.play().catch(()=>{}),250));
